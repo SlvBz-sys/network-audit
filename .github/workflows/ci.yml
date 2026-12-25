@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  scripts:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Syntax and dry-run checks
+        run: |
+          bash -n scripts/*.sh
+          scripts/network-audit.sh --scope 192.0.2.0/24 \
+            --out "$RUNNER_TEMP/audit-dry" --i-am-authorized --dry-run
+          test -s "$RUNNER_TEMP/audit-dry/commands.log"
+          grep -q 'nmap -sn 192.0.2.0/24' "$RUNNER_TEMP/audit-dry/commands.log"
+      - name: Refuse without authorization flag
+        run: |
+          if scripts/network-audit.sh --scope 192.0.2.0/24 \
+            --out "$RUNNER_TEMP/audit-noauth" --dry-run; then
+            echo "expected failure without --i-am-authorized" >&2
+            exit 1
+          fi
+      - name: Refuse too broad scope
+        run: |
+          if scripts/network-audit.sh --scope 192.0.2.0/8 \
+            --out "$RUNNER_TEMP/audit-wide" --i-am-authorized --dry-run; then
+            echo "expected failure for /8 scope" >&2
+            exit 1
+          fi
+
+  markdownlint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: DavidAnson/markdownlint-cli2-action@v25
+        with:
+          globs: "**/*.md"
